@@ -95,4 +95,15 @@ public sealed class CronParserTests
             throw new Exception($"Invalid expression accepted: {expression}");
         }
     }
+
+    [Test]
+    public void Wildcard_suffix_preserves_minute_and_second_steps_across_new_year()
+    {
+        var start = new System.DateTime(2026, 12, 31, 23, 59, 59, System.DateTimeKind.Utc);
+        var schedule = CronParser.Parse("5 */15 * * * *", includeSeconds: true);
+        if (schedule.GetNextOccurrence(start) != start.AddSeconds(6) ||
+            schedule.GetNextOccurrence(start.AddSeconds(6)) != start.AddSeconds(906) ||
+            CronParser.TryParse("*/15 * * * * *", out _))
+            throw new System.InvalidOperationException();
+    }
 }

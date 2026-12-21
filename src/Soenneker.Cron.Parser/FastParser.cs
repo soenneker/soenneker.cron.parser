@@ -11,9 +11,22 @@ internal static class FastParser
         flags = ScheduleFlags.None;
         int position = 0;
         fields[0] = 1;
-        return (!seconds || Field(text, ref position, 0, 59, true, false, out fields[0], ref flags))
-            && Field(text, ref position, 0, 59, true, false, out fields[1], ref flags)
-            && Field(text, ref position, 0, 23, true, false, out fields[2], ref flags)
+        if ((seconds && !Field(text, ref position, 0, 59, true, false, out fields[0], ref flags))
+            || !Field(text, ref position, 0, 59, true, false, out fields[1], ref flags))
+            return false;
+
+        // Unrestricted hours, days, months and weekdays share the same masks for every minute pattern.
+        if (text.Length - position == 7 && text[position..].SequenceEqual("* * * *"))
+        {
+            fields[2] = (1UL << 24) - 1;
+            fields[3] = (1UL << 32) - 2;
+            fields[4] = (1UL << 13) - 2;
+            fields[5] = 255;
+            flags |= ScheduleFlags.Interval;
+            return true;
+        }
+
+        return Field(text, ref position, 0, 23, true, false, out fields[2], ref flags)
             && Field(text, ref position, 1, 31, false, true, out fields[3], ref flags)
             && Field(text, ref position, 1, 12, false, false, out fields[4], ref flags)
             && Field(text, ref position, 0, 7, false, false, out fields[5], ref flags)
