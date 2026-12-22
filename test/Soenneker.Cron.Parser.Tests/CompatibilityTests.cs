@@ -7,6 +7,33 @@ namespace Soenneker.Cron.Parser.Tests;
 public sealed class CompatibilityTests
 {
     [Test]
+    public void Bulk_occurrences_match_individual_lookups_at_boundaries()
+    {
+        Span<DateTimeOffset> results = stackalloc DateTimeOffset[64];
+        var start = new DateTimeOffset(2024, 2, 29, 23, 59, 45, TimeSpan.FromHours(-5));
+        foreach (string expression in new[] { "*/15 * * * * *", "3,23,43 * * * * *", "0 */7 * * * *", "2 5,35 * * * *",
+                     "0 30 1,7,13,19 * * *", "0 0 8 * * *", "0 0 8 * * MON-FRI", "0 0 8 29 2 *" })
+        {
+            CronSchedule schedule = CronParser.Parse(expression, includeSeconds: true);
+            foreach (DateTimeOffset from in new[] { start, start.AddTicks(1), DateTimeOffset.MaxValue.AddDays(-2) })
+            foreach (bool inclusive in new[] { true, false })
+            {
+                int count = schedule.FillOccurrences(from, results, inclusive);
+                DateTimeOffset? expected = schedule.Next(from, inclusive);
+                for (int i = 0; i < count; i++)
+                {
+                    if (results[i] != expected || results[i].Offset != TimeSpan.Zero)
+                        throw new Exception($"Unexpected occurrence for {expression} at index {i}.");
+                    expected = schedule.Next(results[i]);
+                }
+
+                if (count < results.Length && expected.HasValue)
+                    throw new Exception($"Missing occurrence for {expression}.");
+            }
+        }
+    }
+
+    [Test]
     public void NumericSchedulesMatchCronosAcrossRandomDates()
     {
         var random = new Random(1701);

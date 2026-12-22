@@ -172,14 +172,58 @@ public readonly struct CronSchedule
     /// <param name="inclusive">Whether an exact matching starting instant is eligible for the first result.</param>
     public int FillOccurrences(DateTimeOffset after, Span<DateTimeOffset> destination, bool inclusive = false)
     {
-        int count = 0;
-        while (count < destination.Length && Next(after, inclusive) is { } next)
+        long step = destination.Length >= 4 && _zone == TimeZoneInfo.Utc ? FixedIntervalTicks() : 0;
+        if (step > 0)
         {
-            destination[count++] = next;
-            after = next;
+            if (Next(after, inclusive) is not { } first)
+                return 0;
+
+            long ticks = first.Ticks;
+            int written = 0;
+            while (written < destination.Length && ticks <= DateTimeOffset.MaxValue.Ticks)
+            {
+                destination[written++] = new DateTimeOffset(ticks, TimeSpan.Zero);
+                ticks += step;
+            }
+            return written;
+        }
+
+        DateTime cursor = after.UtcDateTime;
+        int count = 0;
+        while (count < destination.Length && GetNextOccurrence(cursor, inclusive) is { } next)
+        {
+            destination[count++] = new DateTimeOffset(next);
+            cursor = next;
             inclusive = false;
         }
         return count;
+    }
+
+    private long FixedIntervalTicks()
+    {
+        if (_months != AllMonths || _days != AllDays || _weekdays != AllWeekdays || (_flags & ~ScheduleFlags.Interval) != 0)
+            return 0;
+
+        if (!BitOperations.IsPow2(_seconds))
+            return _hours == AllHours && _minutes == AllMinutes ? Period(_seconds, 60) * TimeSpan.TicksPerSecond : 0;
+
+        if (!BitOperations.IsPow2(_minutes))
+            return _hours == AllHours ? Period(_minutes, 60) * TimeSpan.TicksPerMinute : 0;
+
+        return Period(_hours, 24) * TimeSpan.TicksPerHour;
+    }
+
+    private static int Period(ulong mask, int range)
+    {
+        int count = BitOperations.PopCount(mask);
+        if (count == 0 || range % count != 0)
+            return 0;
+
+        // A repeating field must also have the same gap across the minute, hour or day boundary.
+        int step = range / count;
+        int offset = BitOperations.TrailingZeroCount(mask);
+        ulong pattern = ((1UL << range) - 1) / ((1UL << step) - 1);
+        return offset < step && mask == (pattern << offset) ? step : 0;
     }
 
     private uint DaysInMonth(int year, int month)
